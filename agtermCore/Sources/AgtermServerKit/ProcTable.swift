@@ -29,12 +29,20 @@ extension ProcessTable {
     }
 }
 
-/// ProcFile reads a per-process `/proc` text file.
+/// ProcFile reads a `/proc` file.
 enum ProcFile {
     /// text decodes the file lossily: the kernel cuts a command name to 15 bytes, which can split a multibyte character,
     /// and a strict decode would then drop the whole line. Nil when the file cannot be read.
     static func text(atPath path: String) -> String? {
-        FileManager.default.contents(atPath: path).map { String(decoding: $0, as: UTF8.self) }
+        data(atPath: path).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// data reads to EOF: a proc file reports size 0, and Linux Foundation's `contents(atPath:)` then stops after one
+    /// read, which cut a 4121-byte mountinfo at 4024.
+    static func data(atPath path: String) -> Data? {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        return (try? handle.readToEnd()) ?? Data()
     }
 }
 
