@@ -177,6 +177,27 @@ pane attached; zmx patch 0013 now holds it until that attach, and the test keeps
 - **Fix.** `AppStore.progressNow` is the clock the progress tick reads; the test freezes it and advances it to
   0.2 s, so the real ticker still fires but the deadline is never reached.
 
+### `RemoteCatalogClientTests.aRefusedSubscribeKeepsTheOpenClaimForTheSnapshotAfterTheRetry`
+
+- **Symptom.** `store.session(withID: row.id)?.initialCommand == "attach d1 claim"` failed after 84 s. It was seen
+  twice on a downstream fork's slower Windows runners (andriyg76/agterm-win), which run this suite unchanged.
+- **Cause, consistent with the evidence, not reproduced as a failure.** The test waited for the reconnect with 50
+  `Task.yield`. The reconnect goes through the backoff sleep, the version probe and the new link, and these wait for
+  worker threads that a loaded suite keeps busy, while main-actor yields return at once. When the yields ran out
+  first, `links.last` was still the closed first link. The snapshot went there before the retry's probe made the
+  origin a Mac, so the row was inserted without its claim. The second link appeared during `deliver`, so the count
+  check passed.
+- **Fix.** Every reconnect wait in the file polls up to 3000 attempts of 10 ms, and the case requires the second
+  link before it delivers to it.
+
+### `AppStoreCompanionMembershipTests.aSoftCloseRemovesTheMember…` and `aBatchUndoPublishesOnlyTheFinalGrouping`
+
+- **Symptom.** `Expectation failed: store.undoPendingClose()`, then the frame list missing the undo's members, with
+  every suite in the run at about 82 s. It was seen once on the same downstream runners.
+- **Cause.** Both soft-closed with the real 3 s `pendingCloseGraceInterval` and undid after `await nextMainTurn()`.
+  On a saturated runner the grace ran out first and finalized the close, so the undo had nothing left.
+- **Fix.** They soft-close with `grace: 60`, as `AppStoreCloseReselectionTests` does, and finalize explicitly.
+
 ### `SshConnectionPoolTests` cases waiting in `held()` on Linux
 
 - **Symptom.** `Expectation failed: await held()` in `callersArrivingDuringAStartShareIt`,
