@@ -122,11 +122,23 @@ extension RequestCommand {
     /// that overrides `run()` (the `--block` overlay path) can still reach the single-round-trip path.
     func defaultRun() throws {
         let request = try makeRequest()
-        let client = SocketClient(path: options.socketPath())
-        let reply = try client.send(request)
+        let reply = try SocketClient(path: options.socketPath()).send(request)
         SocketClient.printResponse(reply, json: options.json, echoID: echoesResultID)
         if !reply.response.ok { throw ExitCode.failure }
     }
+}
+
+/// ownSessionRetry sends a request agterm-server refused for `active` (named or omitted) again to the pane's own
+/// session: the server has no selection of its own, so `active` never resolves there. A Mac or Windows app answers as it did.
+func ownSessionRetry(_ request: ControlRequest, reply: SocketReply, environment: [String: String],
+                     send: (ControlRequest) throws -> SocketReply) throws -> SocketReply {
+    guard !reply.response.ok, request.target == nil || request.target?.lowercased() == "active",
+          reply.response.error == ControlResolve.notFoundMessage(noun: "session", target: "active"),
+          let own = environment["AGTERM_SESSION_ID"], !own.isEmpty,
+          try send(ControlRequest(cmd: .version)).response.result?.headless == true else { return reply }
+    var retried = request
+    retried.target = own
+    return try send(retried)
 }
 
 /// Decodes a `type` command's stdin payload, whose contract is text; an invalid byte empties it entirely.
